@@ -1,0 +1,40 @@
+name: render
+on: workflow_dispatch
+jobs:
+  part:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          unzip -q studio.zip
+          ffmpeg -v error -i sound.mp3 public/audio/second-knock.wav
+          npm ci && npm rebuild esbuild
+          npx remotion browser ensure
+      - run: |
+          A=$(( ${{ matrix.n }} * 236 )); B=$(( A + 235 )); [ $B -gt 4711 ] && B=4711
+          npx remotion render src/index.ts Final part.mp4 --props=projects/second-knock/final.json --frames=$A-$B --muted --scale=1.5 --gl=swangle --timeout=200000
+          mv part.mp4 part$(printf %02d ${{ matrix.n }}).mp4
+      - uses: actions/upload-artifact@v4
+        with: { name: "part${{ matrix.n }}", path: "part*.mp4" }
+  video:
+    needs: part
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "part*", merge-multiple: true, path: parts }
+      - run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          unzip -q studio.zip sound.mp3
+          for f in parts/part*.mp4; do echo "file '$f'"; done > list.txt
+          ffmpeg -f concat -safe 0 -i list.txt -i sound.mp3 -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k second-knock.mp4
+      - uses: actions/upload-artifact@v4
+        with: { name: video, path: second-knock.mp4 }
